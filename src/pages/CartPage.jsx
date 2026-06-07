@@ -1,6 +1,12 @@
 // 🚨 BROKEN: Cart page also doing its own fetch — third different pattern in the codebase!
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect } from "react";
+
+import {
+  getUserCart,
+  getProductById,
+  deleteCart,
+} from "../services/api";
 
 export default function CartPage() {
   const [cart, setCart] = useState(null)
@@ -10,46 +16,68 @@ export default function CartPage() {
 
   // ❌ Yet another hardcoded URL — count how many exist in this codebase!
   useEffect(() => {
-    fetch(`https://fakestoreapi.com/carts/user/1`)
-      .then(res => res.json()) // ❌ Not checking res.ok at all!
-      .then(async (carts) => {
-        if (!carts || carts.length === 0) {
-          setCart({ products: [] })
-          setLoading(false)
-          return
-        }
-        const latest = carts[carts.length - 1]
-        // ❌ Nested fetches — very hard to read and maintain
-        const productDetails = await Promise.all(
-          latest.products.map(item =>
-            fetch(`https://fakestoreapi.com/products/${item.productId}`) // URL #5!
-              .then(r => r.json())
-              .then(p => ({ ...p, quantity: item.quantity }))
-          )
-        )
-        setCart({ ...latest, productDetails })
-        setLoading(false)
-      })
-      .catch(() => {
-        setError('Could not load your cart') // generic error, no logging, no retry
-        setLoading(false)
-      })
-  }, [])
-
-  const handleRemove = async (productId) => {
-    setRemoving(productId)
-    const token = localStorage.getItem('auth_token') // AGAIN manual token retrieval
+  const loadCart = async () => {
     try {
-      await fetch(`https://fakestoreapi.com/carts/${cart.id}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` },
-      })
-      setCart(prev => ({ ...prev, productDetails: prev.productDetails.filter(p => p.id !== productId) }))
+      const carts = await getUserCart(1);
+
+      if (!carts || carts.length === 0) {
+        setCart({ products: [] });
+        return;
+      }
+
+      const latest = carts[carts.length - 1];
+
+      const productDetails = await Promise.all(
+        latest.products.map(async (item) => {
+          const product = await getProductById(
+            item.productId
+          );
+
+          return {
+            ...product,
+            quantity: item.quantity,
+          };
+        })
+      );
+
+      setCart({
+        ...latest,
+        productDetails,
+      });
     } catch (err) {
-      alert('Remove failed: ' + err.message) // alert() again!
+      console.error(err);
+
+      setError("Could not load your cart");
+    } finally {
+      setLoading(false);
     }
-    setRemoving(null)
+  };
+
+  loadCart();
+}, []);
+
+ const handleRemove = async (productId) => {
+  setRemoving(productId);
+
+  try {
+    await deleteCart(cart.id);
+
+    setCart((prev) => ({
+      ...prev,
+      productDetails:
+        prev.productDetails.filter(
+          (p) => p.id !== productId
+        ),
+    }));
+  } catch (err) {
+    alert(
+      "Remove failed: " +
+        err.message
+    );
+  } finally {
+    setRemoving(null);
   }
+};
 
   if (loading) return (
     <div className="flex justify-center py-20">

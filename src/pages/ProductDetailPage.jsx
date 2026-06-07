@@ -1,8 +1,14 @@
 // 🚨 BROKEN: Another component doing everything itself.
 // Notice this is basically copy-pasted from ProductsPage — every dev writes fetch() differently!
+import { useState, useEffect } from "react";
+import { useParams, useNavigate } from "react-router-dom";
 
-import { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import {
+  getProductById,
+  getProductsByCategory,
+  addToCart,
+  submitReview,
+} from "../services/api";
 
 const enrich = (p) => ({
   ...p,
@@ -26,66 +32,60 @@ export default function ProductDetailPage() {
 
   // ❌ BAD: Yet another hardcoded URL with its own error handling pattern
   useEffect(() => {
-    setLoading(true)
-    fetch(`https://fakestoreapi.com/products/${id}`)
-      .then(async res => {
-        if (res.status === 404) throw new Error('Product not found')
-        // ❌ No handling for 401, 500, etc.
-        return res.json()
-      })
-      .then(data => {
-        const enriched = enrich(data)
-        setProduct(enriched)
-        // ❌ Nested fetch inside a fetch — spaghetti code!
-        return fetch(`https://fakestoreapi.com/products/category/${enriched.category}`)
-      })
-      .then(res => res.json())
-      .then(items => {
-        setRelated(items.filter(p => p.id !== parseInt(id)).slice(0, 3))
-        setLoading(false)
-      })
-      .catch(err => {
-        setError(err.message)
-        setLoading(false)
-      })
-  }, [id])
+  const loadProduct = async () => {
+    try {
+      setLoading(true);
+
+      const data = await getProductById(id);
+
+      const enriched = enrich(data);
+
+      setProduct(enriched);
+
+      const relatedProducts = await getProductsByCategory(
+        enriched.category
+      );
+
+      setRelated(
+        relatedProducts
+          .filter((p) => p.id !== Number(id))
+          .slice(0, 3)
+      );
+    } catch (err) {
+      setError(err.message || "Failed to load product");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  loadProduct();
+}, [id]);
 
   // ❌ Token grabbed manually AGAIN — fourth time in this codebase
   const handleAddToCart = async () => {
-    const token = localStorage.getItem('auth_token')
-    try {
-      const res = await fetch('https://fakestoreapi.com/carts', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({ userId: 1, date: new Date().toISOString(), products: [{ productId: product.id, quantity: 1 }] }),
-      })
-      if (!res.ok) throw new Error('Cart update failed')
-      setInCart(true)
-    } catch (err) {
-      alert('Failed to add: ' + err.message) // alert()? seriously?
-    }
+  try {
+    await addToCart(product.id);
+    setInCart(true);
+  } catch (err) {
+    alert("Failed to add: " + err.message);
   }
+};
 
   const handleReview = async (e) => {
-    e.preventDefault()
-    setReviewLoading(true)
-    const token = localStorage.getItem('auth_token') // copied AGAIN
-    try {
-      await fetch('https://fakestoreapi.com/users', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ productId: id, rating: 5 }),
-      })
-      setReviewLoading(false)
-      alert('Review submitted!')
-    } catch (err) {
-      setReviewLoading(false)
-      alert('Review failed: ' + err.message)
-    }
+  e.preventDefault();
+
+  setReviewLoading(true);
+
+  try {
+    await submitReview(id);
+
+    alert("Review submitted!");
+  } catch (err) {
+    alert("Review failed: " + err.message);
+  } finally {
+    setReviewLoading(false);
   }
+};
 
   if (loading) return (
     <div className="flex justify-center py-20">
